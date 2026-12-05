@@ -10,7 +10,7 @@
  * 更新：改动 chrono-simulation-standalone.html 后，把下面 CACHE 版本号 +1，
  * 玩家下次打开会自动拿到新版。
  */
-var CACHE = 'chrono-sim-v1';
+var CACHE = 'chrono-sim-v2';
 var ASSETS = [
   './',
   './index.html',
