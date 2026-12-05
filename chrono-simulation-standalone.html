@@ -3027,43 +3027,6 @@ function stopBGM(){
 }
 
 /**
- * 辅助函数：创建并追踪 oscillator
- * @param {string} type - 波形类型：'sine'|'square'|'sawtooth'|'triangle'
- * @param {number} freq - 频率（Hz）
- * @param {number} gainVal - 增益值（0-1）
- * @param {AudioNode} [connectTo] - 连接到的节点（默认 masterBGM）
- * @returns {OscillatorNode} 创建的振荡器
- */
-function _osc(type, freq, gainVal, connectTo){
-  var o = bgmCtx.createOscillator();
-  o.type = type;
-  o.frequency.value = freq;
-  var g = bgmCtx.createGain();
-  g.gain.value = gainVal;
-  o.connect(g);
-  g.connect(connectTo || masterBGM);
-  o.start();
-  // 持续音无 stop()，由 stopBGM() 统一释放；仍登记以便切换场景时清理
-  _trackVoice([o, g], null);
-  return o;
-}
-
-/**
- * 辅助函数：创建定时循环
- * 在 bgmRunning 为 true 且 bgmMode 未切换时持续循环
- * @param {number} interval - 循环间隔（毫秒）
- * @param {Function} fn - 每次循环执行的函数，接收 currentTime 参数
- */
-function _scheduleLoop(interval, fn){
-  function loop(){
-    if(!bgmRunning || bgmMode !== _currentMode) return;
-    fn(bgmCtx.currentTime);
-    _bgmTimer(loop, interval);
-  }
-  _bgmTimer(loop, interval);
-}
-
-/**
  * FM 合成辅助函数 —— 四种音色的 FM 合成器
  * FM 合成原理：用一个振荡器（调制器）调制另一个振荡器（载波器）的频率
  * 产生丰富的谐波，模拟真实乐器音色
@@ -3168,7 +3131,9 @@ function setBGMMode(mode){
   stopBGM();
 
   if(!bgmCtx){
-    bgmCtx = new (window.AudioContext || window.webkitAudioContext)();
+    // 浏览器不支持或被策略禁用时静默降级，不能让异常中断整个流程
+    try { bgmCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+    catch(e){ bgmCtx = null; return; }
   }
   // 移动端：直接 resume() 不等待，立刻创建节点。浏览器会在 context 就绪后自动播放。
   if(bgmCtx.state === 'suspended'){
@@ -3587,27 +3552,6 @@ function startBGM_Default(){
 }
 
 // ===== 任务选择界面 =====
-function initMissionSelect(){
-  var grid = document.getElementById('mission-grid');
-  grid.innerHTML = '';
-
-  MISSIONS.forEach(function(m, i){
-    var card = document.createElement('div');
-    card.className = 'mission-card';
-    card.innerHTML =
-      '<div class="icon">' + m.icon + '</div>' +
-      '<div class="title">' + m.title + '</div>' +
-      '<div class="sub">' + m.sub + '</div>' +
-      '<div class="desc">' + m.desc + '</div>';
-    card.addEventListener('click', function(){ startMission(m.key); });
-    grid.appendChild(card);
-  });
-
-  // 隐藏所有视图，然后显示任务选择
-  hideAllViews();
-  document.getElementById('mission-select').style.display = 'flex';
-}
-
 /**
  * 任务元数据 —— 4个VR场景的基本信息
  * 用于任务选择界面的卡片显示
