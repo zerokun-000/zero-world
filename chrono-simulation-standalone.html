@@ -4,6 +4,20 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>时空模拟 · 时序管理局招募测试</title>
+<meta name="description" content="戴上头显，输入准入密钥。四段模拟，一个失踪的朋友，和一句你早就知道的话。">
+<meta name="theme-color" content="#0b0a09">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="时空模拟">
+<!-- 分享卡片（微信/QQ/微博等抓取标题与描述） -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="时空模拟 · 时序管理局招募测试">
+<meta property="og:description" content="戴上头显，输入准入密钥。四段模拟，一个失踪的朋友，和一句你早就知道的话。">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="时空模拟 · 时序管理局招募测试">
+<meta name="twitter:description" content="戴上头显，输入准入密钥。四段模拟，一个失踪的朋友，和一句你早就知道的话。">
+<link rel="manifest" href="manifest.webmanifest">
 <style>
 /*
  * 时空模拟 · 样式表
@@ -1278,6 +1292,15 @@ body[data-week="2"] #gate::before {
   border-bottom-color: var(--gold);
   text-shadow: 0 0 12px rgba(212,168,67,0.5);
 }
+/* 键盘焦点可见（Tab 导航时） */
+.hotspot-marker:focus {
+  outline: 1px dashed var(--gold);
+  outline-offset: 2px;
+  color: #fff;
+  border-bottom-color: var(--gold);
+  text-shadow: 0 0 12px rgba(212,168,67,0.5);
+}
+.hotspot-marker:focus:not(:focus-visible) { outline: none; }
 /* 移动端触摸目标 */
 @media (hover: none) and (pointer: coarse) {
   .hotspot-marker {
@@ -2602,6 +2625,64 @@ ENDINGS = {
 'use strict';
 
 /**
+ * 调试日志开关 —— 默认关闭，避免在玩家控制台泄露游戏内部状态与输入内容
+ * 需要排查问题时在控制台执行 `window.__CHRONO_DEBUG = true` 后刷新即可看到日志。
+ * @param {...*} args - 任意日志参数
+ */
+function dbg(){
+  if(window.__CHRONO_DEBUG && window.console && console.log){
+    console.log.apply(console, arguments);
+  }
+}
+
+/**
+ * 全局错误兜底 —— 任何未捕获异常都不再让玩家面对白屏
+ * 记录到 window.__chronoErrors 便于排查，并在页面上给出可恢复提示。
+ */
+window.__chronoErrors = [];
+function _reportError(msg, src){
+  try {
+    window.__chronoErrors.push({ t: Date.now(), msg: String(msg), src: String(src || '') });
+    if(window.__chronoErrors.length > 50) window.__chronoErrors.shift();
+  } catch(e){}
+  // 玩家侧提示：只在主界面已显示时弹出，避免打断开场流程
+  try {
+    var main = document.getElementById('main');
+    if(!main || main.style.display === 'none') return;
+    if(document.getElementById('chrono-err-toast')) return;
+    var toast = document.createElement('div');
+    toast.id = 'chrono-err-toast';
+    toast.setAttribute('role', 'alert');
+    toast.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);' +
+      'max-width:86vw;padding:10px 16px;background:rgba(20,8,8,.94);color:#e8c0c0;' +
+      'border:1px solid rgba(192,60,60,.55);border-radius:6px;font-size:13px;line-height:1.6;' +
+      'z-index:9999;text-align:center;';
+    toast.textContent = '出现了一点问题。可以刷新页面继续，进度已自动保存。';
+    document.body.appendChild(toast);
+    setTimeout(function(){ if(toast.parentNode) toast.parentNode.removeChild(toast); }, 6000);
+  } catch(e){}
+}
+window.addEventListener('error', function(e){
+  _reportError(e.message || 'error', e.filename ? e.filename + ':' + e.lineno : '');
+});
+window.addEventListener('unhandledrejection', function(e){
+  var r = e.reason;
+  _reportError((r && r.message) || r || 'unhandledrejection', 'promise');
+});
+
+/**
+ * 注册离线缓存 Service Worker
+ * 仅在 https / localhost 下注册；file://（U盘本地打开）直接跳过，不影响离线可用性。
+ */
+if('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')){
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('./sw.js').catch(function(){
+      // 注册失败不影响游戏本体，静默降级为在线访问
+    });
+  });
+}
+
+/**
  * 切换背景粒子动画模式
  * 通过修改 #spiral-bg 的 data-mode 属性，CSS 动画自动切换
  * @param {'default'|'week2'|'enhanced'|null} mode - 模式名称
@@ -2674,7 +2755,7 @@ function loadState(){
     if(data.missionResults) state.missionResults = data.missionResults;
     if(data.cluesAvailable) state.cluesAvailable = data.cluesAvailable;
     if(data.zerolist) state.zerolist = data.zerolist;
-    console.log('[loadState] restored week=' + state.week + ' zerolist=' + state.zerolist);
+    dbg('[loadState] restored week=' + state.week + ' zerolist=' + state.zerolist);
     return data;
   } catch(e) { return null; }
 }
@@ -2714,13 +2795,13 @@ gateInput.addEventListener('keydown', function(e){ if(e.key==='Enter') tryUnlock
  */
 function bindBtn(id, handler){
   var btn = document.getElementById(id);
-  if(!btn){ console.log('[bindBtn] ' + id + ' not found'); return; }
+  if(!btn){ dbg('[bindBtn] ' + id + ' not found'); return; }
   // cloneNode 去掉所有旧事件监听器（某些浏览器 addEventListener 会累积）
   var clone = btn.cloneNode(true);
   btn.parentNode.replaceChild(clone, btn);
   // 只用 onclick —— 在移动端比 addEventListener 更可靠
   clone.onclick = handler;
-  console.log('[bindBtn] ' + id + ' bound');
+  dbg('[bindBtn] ' + id + ' bound');
 }
 
 /**
@@ -2754,7 +2835,8 @@ function hideAllViews(){
 function tryUnlock(){
   var val = gateInput.value.trim();
   gateErr.textContent = '';
-  console.log('[tryUnlock] val=' + val + ' week1?' + (val === PASSWORDS.week1) + ' week2?' + (val === PASSWORDS.week2));
+  // 不记录玩家输入的明文（任何人都能打开控制台看到），只记录长度用于排查
+  dbg('[tryUnlock] 输入长度=' + val.length + ' week1?' + (val === PASSWORDS.week1) + ' week2?' + (val === PASSWORDS.week2));
 
   if(val === PASSWORDS.week1){
     // 一周目：线性任务链，自动开始
@@ -2765,7 +2847,7 @@ function tryUnlock(){
     }
     saveState();
     state.week = 1;
-    console.log('[tryUnlock] -> state.week = 1');
+    dbg('[tryUnlock] -> state.week = 1');
     state.missionIndex = 0;
     hideAllViews();
     document.body.removeAttribute('data-week');
@@ -2786,7 +2868,7 @@ function tryUnlock(){
     // 二周目：直接触发Clock对话
     state.week = 2;
     saveState();   // ← 必须存！否则刷新后 week 变回 1
-    console.log('[tryUnlock] -> state.week = 2');
+    dbg('[tryUnlock] -> state.week = 2');
     hideAllViews();
     document.body.setAttribute('data-week', '2');
     document.getElementById('spiral-bg').classList.add('week2');
@@ -2835,7 +2917,7 @@ var main = document.getElementById('main');
 (function initView(){
   if(state.week === 2){
     // 二周目：显示 gate，带深层权限提示，允许重新输入密钥切换周目
-    console.log('[init] week=2, show gate with week2 hint');
+    dbg('[init] week=2, show gate with week2 hint');
     introPage.style.display = 'none';
     gate.style.display = 'flex';
     main.style.display = 'none';
@@ -2846,7 +2928,7 @@ var main = document.getElementById('main');
     if(err) err.textContent = '欢迎回来，019号。';
   } else {
     // 一周目：显示 intro-page
-    console.log('[init] week=1, show intro');
+    dbg('[init] week=1, show intro');
     introPage.style.display = 'flex';
     gate.style.display = 'none';
     main.style.display = 'none';
@@ -2871,18 +2953,61 @@ document.addEventListener('click', function(e){
  * 架构：
  * - bgmCtx:      AudioContext 实例（首次用户交互后创建）
  * - masterBGM:   主增益节点，所有 BGM 音频流经此处
- * - bgmNodes:    当前活跃的所有音频节点（用于停止时清理）
- * - bgmTimers:   所有 setTimeout 定时器（用于停止时清理）
+ * - bgmNodes:    当前活跃的所有音频节点（播放结束后自动回收）
+ * - bgmTimers:   所有 setTimeout 定时器（触发后自动移除）
  * - bgmRunning:  BGM 是否正在播放
  *
  * 每个场景有独立的 startBGM_xxx() 函数，调用 stopBGM() 后切换
  * FM 合成通过 _fmPiano/_fmString/_fmBell/_fmPad 四个辅助函数实现
+ *
+ * 【资源回收】所有音频节点通过 _trackVoice() 登记，源振荡器播放结束
+ * （onended）时自动 disconnect 并从 bgmNodes 移除；所有定时器通过
+ * _bgmTimer() 创建，触发后自动从 bgmTimers 移除。避免长时间游玩时
+ * 两个数组无限增长 —— 那会导致内存单调上涨，且每次切换场景的
+ * stopBGM() 要遍历上万个已死节点，造成明显卡顿。
  */
 var bgmCtx = null;
 var bgmRunning = false;
 var bgmMode = '';
-var bgmNodes = [];   // 所有活跃的 oscillator / gain / 定时器 ID
-var bgmTimers = [];  // setTimeout 返回值，用于清理
+var bgmNodes = [];   // 活跃的 oscillator / gain 节点（播完自动回收）
+var bgmTimers = [];  // 活跃的 setTimeout 返回值（触发后自动移除）
+
+/**
+ * 登记一组音频节点，并挂上自动回收
+ * 源振荡器（source）播放结束时，整组节点 disconnect 并移出 bgmNodes。
+ * @param {AudioNode[]} nodes - 本次发声涉及的全部节点
+ * @param {AudioScheduledSourceNode} [source] - 用于监听 ended 的源振荡器
+ */
+function _trackVoice(nodes, source){
+  for(var i = 0; i < nodes.length; i++) bgmNodes.push(nodes[i]);
+  if(source && source.addEventListener){
+    source.addEventListener('ended', function(){
+      for(var j = 0; j < nodes.length; j++){
+        var n = nodes[j];
+        try { n.disconnect(); } catch(e){}
+        var k = bgmNodes.indexOf(n);
+        if(k !== -1) bgmNodes.splice(k, 1);
+      }
+    });
+  }
+}
+
+/**
+ * 创建受 BGM 生命周期管理的定时器
+ * 触发后自动从 bgmTimers 移除，避免数组只增不减。
+ * @param {Function} fn - 定时器回调
+ * @param {number} ms - 延迟毫秒数
+ * @returns {number} 定时器 ID
+ */
+function _bgmTimer(fn, ms){
+  var tid = setTimeout(function(){
+    var i = bgmTimers.indexOf(tid);
+    if(i !== -1) bgmTimers.splice(i, 1);
+    fn();
+  }, ms);
+  bgmTimers.push(tid);
+  return tid;
+}
 
 /** 停止当前 BGM 并清理所有音频资源 */
 function stopBGM(){
@@ -2918,7 +3043,8 @@ function _osc(type, freq, gainVal, connectTo){
   o.connect(g);
   g.connect(connectTo || masterBGM);
   o.start();
-  bgmNodes.push(o, g);
+  // 持续音无 stop()，由 stopBGM() 统一释放；仍登记以便切换场景时清理
+  _trackVoice([o, g], null);
   return o;
 }
 
@@ -2932,11 +3058,9 @@ function _scheduleLoop(interval, fn){
   function loop(){
     if(!bgmRunning || bgmMode !== _currentMode) return;
     fn(bgmCtx.currentTime);
-    var t = setTimeout(loop, interval);
-    bgmTimers.push(t);
+    _bgmTimer(loop, interval);
   }
-  var t = setTimeout(loop, interval);
-  bgmTimers.push(t);
+  _bgmTimer(loop, interval);
 }
 
 /**
@@ -2962,7 +3086,7 @@ function _fmPiano(freq, dur, vel, connectTo){
   o.connect(env); env.connect(connectTo || masterBGM);
   o.start(t); o.stop(t + dur);
   mod.start(t); mod.stop(t + dur);
-  bgmNodes.push(o, mod, modGain, env);
+  _trackVoice([o, mod, modGain, env], o);
   return o;
 }
 
@@ -2972,7 +3096,7 @@ function _fmString(freq, dur, vel, connectTo){
   var t = bgmCtx.currentTime;
   var out = bgmCtx.createGain(); out.gain.value = 1.0;
   out.connect(connectTo || masterBGM);
-  bgmNodes.push(out);
+  var voice = [out];
   for(var h = 1; h <= 4; h++){
     var hf = freq * h;
     var ha = vel / (Math.pow(h, 1.5));
@@ -2984,13 +3108,15 @@ function _fmString(freq, dur, vel, connectTo){
     o.connect(g); g.connect(out);
     o.start(t); o.stop(t + dur);
     mod.start(t); mod.stop(t + dur);
-    bgmNodes.push(o, mod, mg, g);
+    voice.push(o, mod, mg, g);
   }
   // 缓慢包络
   out.gain.setValueAtTime(0.0, t);
   out.gain.linearRampToValueAtTime(1.0, t + 0.3);
   out.gain.setValueAtTime(1.0, t + dur - 0.5);
   out.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  // 用最后一个泛音振荡器作为回收信号源（全部同时结束）
+  _trackVoice(voice, voice[voice.length - 4]);
   return out;
 }
 
@@ -3010,7 +3136,7 @@ function _fmBell(freq, dur, vel, connectTo){
   o.connect(env); env.connect(connectTo || masterBGM);
   o.start(t); o.stop(t + dur);
   mod.start(t); mod.stop(t + dur);
-  bgmNodes.push(o, mod, mg, env);
+  _trackVoice([o, mod, mg, env], o);
   return o;
 }
 
@@ -3030,7 +3156,7 @@ function _fmPad(freq, dur, vel, connectTo){
   o.connect(env); env.connect(connectTo || masterBGM);
   o.start(t); o.stop(t + dur);
   mod.start(t); mod.stop(t + dur);
-  bgmNodes.push(o, mod, mg, env);
+  _trackVoice([o, mod, mg, env], o);
   return o;
 }
 
@@ -3103,22 +3229,20 @@ function startBGM_London(){
     for(var i = 0; i < motNotes.length; i++){
       (function(ii){
         var t = now + ii * 1.6;
-        setTimeout(function(){
+        _bgmTimer(function(){
           if(!bgmRunning || _currentMode !== 'london') return;
           _fmPiano(motNotes[ii], 1.5, 0.35);
         }, (t - bgmCtx.currentTime) * 1000);
       })(i);
     }
-    var tid = setTimeout(playMotif, 8000);
-    bgmTimers.push(tid);
+    _bgmTimer(playMotif, 8000);
   })();
 
   // 远处铃声（每10秒）
   (function playBell(){
     if(!bgmRunning || _currentMode !== 'london') return;
     _fmBell(440, 3.0, 0.12);
-    var tid = setTimeout(playBell, 10000);
-    bgmTimers.push(tid);
+    _bgmTimer(playBell, 10000);
   })();
 }
 
@@ -3136,14 +3260,13 @@ function startBGM_Shanghai(){
     for(var i = 0; i < arpNotes.length; i++){
       (function(ii){
         var t = now + ii * 0.12;
-        setTimeout(function(){
+        _bgmTimer(function(){
           if(!bgmRunning || _currentMode !== 'shanghai') return;
           _fmPiano(arpNotes[ii], 0.1, 0.3);
         }, (t - bgmCtx.currentTime) * 1000);
       })(i);
     }
-    var tid = setTimeout(playArp, 4000 + Math.random() * 1500);
-    bgmTimers.push(tid);
+    _bgmTimer(playArp, 4000 + Math.random() * 1500);
   })();
 }
 
@@ -3167,14 +3290,13 @@ function startBGM_Tokyo(){
     for(var j = 0; j < indices.length; j++){
       (function(jj){
         var t = now + jj * 1.8;
-        setTimeout(function(){
+        _bgmTimer(function(){
           if(!bgmRunning || _currentMode !== 'tokyo') return;
           _fmBell(scale[indices[jj]], 1.5, 0.18);
         }, (t - bgmCtx.currentTime) * 1000);
       })(j);
     }
-    var tid = setTimeout(playMotif, 6000);
-    bgmTimers.push(tid);
+    _bgmTimer(playMotif, 6000);
   })();
 
   // 心跳脉冲（不规则节奏）
@@ -3192,10 +3314,9 @@ function startBGM_Tokyo(){
     o.connect(env); env.connect(masterBGM);
     o.start(t); o.stop(t + 0.15);
     mod.start(t); mod.stop(t + 0.15);
-    bgmNodes.push(o, mod, mg, env);
+    _trackVoice([o, mod, mg, env], o);
     var interval = 700 + Math.random() * 300;  // 不规则间隔
-    var tid = setTimeout(heartbeat, interval);
-    bgmTimers.push(tid);
+    _bgmTimer(heartbeat, interval);
   })();
 }
 
@@ -3219,8 +3340,7 @@ function startBGM_Rome(){
     var freq = 330 * (1 + bellIndex * 0.5);
     _fmBell(freq, 2.5, 0.1);
     bellIndex = (bellIndex + 1) % 4;
-    var tid = setTimeout(playBell, 7000);
-    bgmTimers.push(tid);
+    _bgmTimer(playBell, 7000);
   })();
 }
 
@@ -3232,14 +3352,14 @@ function startBGM_Clock(){
   var lowGain = bgmCtx.createGain(); lowGain.gain.value = 0.18;
   low.connect(lowGain); lowGain.connect(masterBGM);
   low.start();
-  bgmNodes.push(low, lowGain);
+  _trackVoice([low, lowGain], null);
 
   var fifth = bgmCtx.createOscillator();
   fifth.type = 'sine'; fifth.frequency.value = 330.8;
   var fifthGain = bgmCtx.createGain(); fifthGain.gain.value = 0.05;
   fifth.connect(fifthGain); fifthGain.connect(masterBGM);
   fifth.start();
-  bgmNodes.push(fifth, fifthGain);
+  _trackVoice([fifth, fifthGain], null);
 
   // 第二层：330Hz 呼吸扫频（极暗极慢，80秒周期）
   var breath = bgmCtx.createOscillator();
@@ -3250,14 +3370,13 @@ function startBGM_Clock(){
   var breathGain = bgmCtx.createGain(); breathGain.gain.value = 0.04;
   breathFilter.connect(breathGain); breathGain.connect(masterBGM);
   breath.start();
-  bgmNodes.push(breath, breathFilter, breathGain);
+  _trackVoice([breath, breathFilter, breathGain], null);
 
   (function tidalSweep(){
     if(!bgmRunning || _currentMode !== 'clock') return;
     var t = bgmCtx.currentTime;
     breathFilter.frequency.setValueAtTime(150 + 350 * (0.5 + 0.5 * Math.sin(t * 0.0125 * Math.PI * 2)), t);
-    var tid = setTimeout(tidalSweep, 2500);
-    bgmTimers.push(tid);
+    _bgmTimer(tidalSweep, 2500);
   })();
 
   // 第三层：单音钟声（880Hz，上移一整个八度，每 12~15 秒，远处钟楼）
@@ -3271,9 +3390,8 @@ function startBGM_Clock(){
     env.gain.exponentialRampToValueAtTime(0.001, now + 4.5);
     o.connect(env); env.connect(masterBGM);
     o.start(now); o.stop(now + 4.5);
-    bgmNodes.push(o, env);
-    var tid = setTimeout(playBell, 12000 + Math.random() * 3000);
-    bgmTimers.push(tid);
+    _trackVoice([o, env], o);
+    _bgmTimer(playBell, 12000 + Math.random() * 3000);
   })();
 
   // 钟表滴答声：tick-tock 交替，每秒一次（square 短脉冲）
@@ -3290,10 +3408,9 @@ function startBGM_Clock(){
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
     o.connect(g); g.connect(masterBGM);
     o.start(now); o.stop(now + 0.05);
-    bgmNodes.push(o, g);
+    _trackVoice([o, g], o);
     _tickCount++;
-    var tid = setTimeout(tickTock, 1000);
-    bgmTimers.push(tid);
+    _bgmTimer(tickTock, 1000);
   })();
 }
 
@@ -3305,14 +3422,14 @@ function startBGM_Zelo(){
   var lowGain = bgmCtx.createGain(); lowGain.gain.value = 0.15;
   low.connect(lowGain); lowGain.connect(masterBGM);
   low.start();
-  bgmNodes.push(low, lowGain);
+  _trackVoice([low, lowGain], null);
 
   var tri = bgmCtx.createOscillator();
   tri.type = 'sine'; tri.frequency.value = 311;
   var triGain = bgmCtx.createGain(); triGain.gain.value = 0.06;
   tri.connect(triGain); triGain.connect(masterBGM);
   tri.start();
-  bgmNodes.push(tri, triGain);
+  _trackVoice([tri, triGain], null);
 
   // 第二层：587Hz 呼吸扫频（更快更紧张，20秒周期）
   var breath = bgmCtx.createOscillator();
@@ -3323,14 +3440,13 @@ function startBGM_Zelo(){
   var breathGain = bgmCtx.createGain(); breathGain.gain.value = 0.045;
   breathFilter.connect(breathGain); breathGain.connect(masterBGM);
   breath.start();
-  bgmNodes.push(breath, breathFilter, breathGain);
+  _trackVoice([breath, breathFilter, breathGain], null);
 
   (function tidalSweep(){
     if(!bgmRunning || _currentMode !== 'zelo') return;
     var t = bgmCtx.currentTime;
     breathFilter.frequency.setValueAtTime(250 + 650 * (0.5 + 0.5 * Math.sin(t * 0.05 * Math.PI * 2)), t);
-    var tid = setTimeout(tidalSweep, 1500);
-    bgmTimers.push(tid);
+    _bgmTimer(tidalSweep, 1500);
   })();
 
   // 第三层：急促脉冲对（上一整个八度，心跳感）
@@ -3347,10 +3463,9 @@ function startBGM_Zelo(){
       env.gain.exponentialRampToValueAtTime(0.001, tOff + 0.25);
       p.connect(env); env.connect(masterBGM);
       p.start(tOff); p.stop(tOff + 0.25);
-      bgmNodes.push(p, env);
+      _trackVoice([p, env], p);
     });
-    var tid = setTimeout(playPulse, 1200 + Math.random() * 600);
-    bgmTimers.push(tid);
+    _bgmTimer(playPulse, 1200 + Math.random() * 600);
   })();
 }
 
@@ -3362,21 +3477,21 @@ function startBGM_Convergence(){
   var lowGain = bgmCtx.createGain(); lowGain.gain.value = 0.15;
   low.connect(lowGain); lowGain.connect(masterBGM);
   low.start();
-  bgmNodes.push(low, lowGain);
+  _trackVoice([low, lowGain], null);
 
   var third = bgmCtx.createOscillator();
   third.type = 'sine'; third.frequency.value = 275;
   var thirdGain = bgmCtx.createGain(); thirdGain.gain.value = 0.06;
   third.connect(thirdGain); thirdGain.connect(masterBGM);
   third.start();
-  bgmNodes.push(third, thirdGain);
+  _trackVoice([third, thirdGain], null);
 
   var fifth = bgmCtx.createOscillator();
   fifth.type = 'sine'; fifth.frequency.value = 330;
   var fifthGain = bgmCtx.createGain(); fifthGain.gain.value = 0.04;
   fifth.connect(fifthGain); fifthGain.connect(masterBGM);
   fifth.start();
-  bgmNodes.push(fifth, fifthGain);
+  _trackVoice([fifth, fifthGain], null);
 
   // 第二层：440Hz 呼吸扫频（最缓最宽，66秒周期，时间溶解）
   var breath = bgmCtx.createOscillator();
@@ -3387,14 +3502,13 @@ function startBGM_Convergence(){
   var breathGain = bgmCtx.createGain(); breathGain.gain.value = 0.04;
   breathFilter.connect(breathGain); breathGain.connect(masterBGM);
   breath.start();
-  bgmNodes.push(breath, breathFilter, breathGain);
+  _trackVoice([breath, breathFilter, breathGain], null);
 
   (function tidalSweep(){
     if(!bgmRunning || _currentMode !== 'convergence') return;
     var t = bgmCtx.currentTime;
     breathFilter.frequency.setValueAtTime(180 + 620 * (0.5 + 0.5 * Math.sin(t * 0.015 * Math.PI * 2)), t);
-    var tid = setTimeout(tidalSweep, 2500);
-    bgmTimers.push(tid);
+    _bgmTimer(tidalSweep, 2500);
   })();
 
   // 第三层：高飘空灵铃（上移整个八度，更高频、更长衰减，每 8~12 秒）
@@ -3412,9 +3526,8 @@ function startBGM_Convergence(){
     env.gain.exponentialRampToValueAtTime(0.001, now + 3.0);
     o.connect(env); env.connect(masterBGM);
     o.start(now); o.stop(now + 3.0);
-    bgmNodes.push(o, env);
-    var tid = setTimeout(playBell, 8000 + Math.random() * 4000);
-    bgmTimers.push(tid);
+    _trackVoice([o, env], o);
+    _bgmTimer(playBell, 8000 + Math.random() * 4000);
   })();
 }
 
@@ -3426,14 +3539,14 @@ function startBGM_Default(){
   var lowGain = bgmCtx.createGain(); lowGain.gain.value = 0.18;
   low.connect(lowGain); lowGain.connect(masterBGM);
   low.start();
-  bgmNodes.push(low, lowGain);
+  _trackVoice([low, lowGain], null);
 
   var fifth = bgmCtx.createOscillator();
   fifth.type = 'sine'; fifth.frequency.value = 330;
   var fifthGain = bgmCtx.createGain(); fifthGain.gain.value = 0.07;
   fifth.connect(fifthGain); fifthGain.connect(masterBGM);
   fifth.start();
-  bgmNodes.push(fifth, fifthGain);
+  _trackVoice([fifth, fifthGain], null);
 
   // 第二层：潮汐滤波扫频（像深空站的呼吸）
   var breath = bgmCtx.createOscillator();
@@ -3444,14 +3557,13 @@ function startBGM_Default(){
   var breathGain = bgmCtx.createGain(); breathGain.gain.value = 0.05;
   breathFilter.connect(breathGain); breathGain.connect(masterBGM);
   breath.start();
-  bgmNodes.push(breath, breathFilter, breathGain);
+  _trackVoice([breath, breathFilter, breathGain], null);
 
   (function tidalSweep(){
     if(!bgmRunning || _currentMode !== 'default') return;
     var t = bgmCtx.currentTime;
     breathFilter.frequency.setValueAtTime(200 + 700 * (0.5 + 0.5 * Math.sin(t * 0.02 * Math.PI * 2)), t);
-    var tid = setTimeout(tidalSweep, 2000);
-    bgmTimers.push(tid);
+    _bgmTimer(tidalSweep, 2000);
   })();
 
   // 第三层：泛音铃（上一整个八度进手机甜区 800-1500Hz）
@@ -3469,9 +3581,8 @@ function startBGM_Default(){
     env.gain.exponentialRampToValueAtTime(0.001, now + 2.5);
     o.connect(env); env.connect(masterBGM);
     o.start(now); o.stop(now + 2.5);
-    bgmNodes.push(o, env);
-    var tid = setTimeout(playBell, 4500 + Math.random() * 1500);
-    bgmTimers.push(tid);
+    _trackVoice([o, env], o);
+    _bgmTimer(playBell, 4500 + Math.random() * 1500);
   })();
 }
 
@@ -3672,7 +3783,9 @@ function renderChapter(chapter){
     chapter.hotspots.forEach(function(h){
       var esc = h.keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       var re = new RegExp(esc);
-      narrative = narrative.replace(re, '<span class="hotspot-marker" data-hs="' + h.id + '">' + h.keyword + '</span>');
+      // role=button + tabindex 让键盘与读屏用户也能触发（原先纯 span 完全无法触达）
+      narrative = narrative.replace(re,
+        '<span class="hotspot-marker" role="button" tabindex="0" data-hs="' + h.id + '">' + h.keyword + '</span>');
     });
   }
 
@@ -3790,6 +3903,14 @@ function bindPageHotspots(textDiv, hotspots){
       el.addEventListener('click', function(e){
         e.stopPropagation();
         showHotspotContent(h.id);
+      });
+      // 键盘可达：Enter / 空格触发，与鼠标点击等效
+      el.addEventListener('keydown', function(e){
+        if(e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar'){
+          e.preventDefault();
+          e.stopPropagation();
+          showHotspotContent(h.id);
+        }
       });
     }
   });
@@ -4936,7 +5057,7 @@ function startClockDialogue(){
 
 function renderClockDialogue(){
   try{
-    console.log('[renderClockDialogue] clockStep=' + clockStep + ' week=' + state.week + ' exploredHotspots=' + JSON.stringify(state.exploredHotspots));
+    dbg('[renderClockDialogue] clockStep=' + clockStep + ' week=' + state.week + ' exploredHotspots=' + JSON.stringify(state.exploredHotspots));
   var nv = document.getElementById('narrative-view');
   nv.innerHTML = '';
   nv.style.display = 'flex';
@@ -4975,9 +5096,9 @@ function renderClockDialogue(){
             {text: '"什么测试？"', tag: 'ask_test', nextStepId: 'zero_plan_brief'}
           ];
           // 达成真结局·泽罗路线或管理局路线后，解锁零号计划选项
-          console.log('[renderClockDialogue] zerolist=' + state.zerolist);
+          dbg('[renderClockDialogue] zerolist=' + state.zerolist);
           if(state.zerolist){
-            console.log('[renderClockDialogue] >>> zero option WILL be shown');
+            dbg('[renderClockDialogue] >>> zero option WILL be shown');
             c.push({text: '"我知道零号计划。"', tag: 'ask_zero', nextStepId: 'zero_clue'});
           }
           return c;
@@ -5955,7 +6076,7 @@ function showFinalEnding(choice){
   if(choice === 'zelo' || choice === 'bureau'){
     state.zerolist = true;
     saveState();
-    console.log('[showFinalEnding] zerolist unlocked via ' + choice);
+    dbg('[showFinalEnding] zerolist unlocked via ' + choice);
   }
 
   var ev = document.createElement('div');
