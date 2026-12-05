@@ -2,7 +2,8 @@
 <html lang="zh">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<!-- 允许用户缩放（无障碍要求）；上限 5 倍既满足放大阅读需求，又避免误触把布局撑坏 -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
 <title>时空模拟 · 时序管理局招募测试</title>
 <meta name="description" content="戴上头显，输入准入密钥。四段模拟，一个失踪的朋友，和一句你早就知道的话。">
 <meta name="theme-color" content="#0b0a09">
@@ -295,6 +296,7 @@ body {
   margin-top: 8px;
   min-height: 16px;
   letter-spacing: 1px;
+  line-height: 1.9;
 }
 #gate .hint {
   color: var(--gold-faint);
@@ -2870,8 +2872,22 @@ function tryUnlock(){
   } else if(val === PASSWORDS.week2){
     // 检查是否收集齐 Z/E/R/O 四个字母，否则不开放二周目
     var hs = state.exploredHotspots || {};
-    if(!(hs['w1_E'] && hs['s2_R'] && hs['u3_O'] && hs['r4_Z'])){
-      gateErr.textContent = '似乎还有什么没收集到的……';
+    var missing = [];
+    if(!hs['w1_E']) missing.push('伦敦 · 窗边那只发光的地球仪');
+    if(!hs['s2_R']) missing.push('上海 · 星盘的背面（需在「直接走向三楼包厢」这条路上才会遇到）');
+    if(!hs['u3_O']) missing.push('新宿 · 那台金属装置的侧面');
+    if(!hs['r4_Z']) missing.push('罗马 · 大理石柱子的底部');
+    if(missing.length > 0){
+      // 明确告知漏了哪个场景的哪处线索，避免玩家卡在这里不知道怎么补
+      gateErr.innerHTML =
+        '深层权限被拒：还有 ' + missing.length + ' 处异常记录未补全。<br>' +
+        '<span style="opacity:.75;">' +
+        missing.join('<br>') +
+        '</span><br>' +
+        '<span style="opacity:.55;font-size:10px;">' +
+        '线索藏在叙事正文里带金色虚线下划线的词上，点击它即可查看。<br>' +
+        '若某个任务的分支没走到那处，需要回到该任务重新选择另一条路。' +
+        '</span>';
       gateInput.value = '';
       return;
     }
@@ -3154,7 +3170,9 @@ function setBGMMode(mode){
   bgmMode = mode;
 
   // 更新 BGM 模式指示器（右上角）
+  // 仅调试模式显示：控制台执行 window.__CHRONO_DEBUG = true 后刷新即可看到
   (function(){
+    if(!window.__CHRONO_DEBUG) return;
     var names = {
       'default':      'BGM · 默认',
       'london':      'BGM · 伦敦',
