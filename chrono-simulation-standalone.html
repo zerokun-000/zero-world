@@ -634,6 +634,11 @@ body {
   font-family: inherit;
   letter-spacing: 2px;
   transition: all .3s;
+  /* 吸底固定：结局文本再长、视口再矮都能点到，不用滚到底 */
+  position: sticky;
+  bottom: 20px;
+  z-index: 10;
+  box-shadow: 0 -8px 24px rgba(0,0,0,0.85);
 }
 #ending-view .next-btn:hover {
   background: var(--gold-dim);
@@ -1233,7 +1238,7 @@ body[data-week="2"] #gate::before {
   letter-spacing: 4px;
 }
 #clue-view .clue-close-btn {
-  background: rgba(139,105,20,0.2);
+  background: rgba(18,14,8,0.96);
   border: 1px solid var(--gold-dim);
   color: var(--gold);
   padding: 10px 32px;
@@ -1243,6 +1248,11 @@ body[data-week="2"] #gate::before {
   font-family: inherit;
   letter-spacing: 2px;
   transition: all .3s;
+  /* 吸顶固定：内容再长、视口再矮都能点到，避免玩家被困在档案页 */
+  position: sticky;
+  bottom: 16px;
+  z-index: 10;
+  box-shadow: 0 -8px 24px rgba(0,0,0,0.85);
 }
 #clue-view .clue-close-btn:hover {
   background: rgba(139,105,20,0.35);
@@ -4910,6 +4920,16 @@ function showClueReview(){
     closeBtn.onclick = function(){
       document.getElementById('clue-view').style.display = 'none';
     };
+  }
+
+  // ESC 键关闭档案（与吸顶按钮互为兜底，避免小屏玩家被困）
+  if(!window.__clueEscBound){
+    window.__clueEscBound = true;
+    document.addEventListener('keydown', function(e){
+      if(e.key !== 'Escape') return;
+      var cv = document.getElementById('clue-view');
+      if(cv && cv.style.display !== 'none') cv.style.display = 'none';
+    });
   }
 
   // 动态更新footer提示：根据字母收集状态显示不同文案
